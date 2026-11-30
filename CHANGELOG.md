@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- Fix: the commit window no longer keeps growing wider (or taller) when **Wrap lines** is switched on.
+  The same margin is used in the compare and review windows.
+
 ## 0.5.2
 
 - Diffs: optional **Wrap lines** (a checkbox next to "Show whitespace") for long lines, in the commit
