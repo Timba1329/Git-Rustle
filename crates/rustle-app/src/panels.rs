@@ -1511,6 +1511,9 @@ impl Tab {
                     {
                         settings.save();
                     }
+                    if ui.checkbox(&mut settings.wrap_lines, "Wrap lines").changed() {
+                        settings.save();
+                    }
                     if ui.checkbox(&mut self.full_file, "Whole file").changed() {
                         reload = true;
                     }
@@ -1647,6 +1650,7 @@ impl Tab {
                                     current_row: current,
                                     scroll_to: scroll.or(change_scroll),
                                     show_ws: settings.show_whitespace,
+                                    wrap: settings.wrap_lines,
                                 };
                                 let mut none = Vec::<DiffAction>::new();
                                 diffview::show(

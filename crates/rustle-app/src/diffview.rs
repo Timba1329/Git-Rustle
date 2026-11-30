@@ -332,6 +332,8 @@ pub struct ViewExtras<'a> {
     pub scroll_to: Option<usize>,
     /// Show spaces as dots.
     pub show_ws: bool,
+    /// Wrap long lines instead of scrolling sideways.
+    pub wrap: bool,
 }
 
 /// Columns of trailing whitespace `(start, end)` in `text`, if any.
@@ -440,12 +442,69 @@ pub fn show(
         &v.rows_unified
     };
     let gutter = 6.0 * char_w + 10.0;
+    let wrap = extras.wrap;
+    let avail = ui.available_width();
     let code_w = v.max_cols as f32 * char_w + 24.0;
-    let half_w = (gutter + code_w).max(ui.available_width() / 2.0);
-    let content_w = if side_by_side {
+    let half_w = if wrap {
+        avail / 2.0
+    } else {
+        (gutter + code_w).max(avail / 2.0)
+    };
+    let content_w = if wrap {
+        avail
+    } else if side_by_side {
         half_w * 2.0
     } else {
         2.0 * gutter + code_w + 14.0
+    };
+    // Columns of code per visual row when wrapping (monospace, so a hard wrap is exact).
+    let cols: usize = if !wrap {
+        usize::MAX
+    } else if side_by_side {
+        (((half_w - gutter - 8.0) / char_w).floor() as usize).max(20)
+    } else {
+        (((avail - 2.0 * gutter - 4.0 - 16.0) / char_w).floor() as usize)
+            .saturating_sub(2)
+            .max(20)
+    };
+    let shown_len = |t: &str| t.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum::<usize>();
+    let parts_of = |r: Row| -> usize {
+        let len = match r {
+            Row::Line(f, h, l) => shown_len(v.files[f].hunks[h].lines[l].get(1..).unwrap_or("")),
+            Row::Sbs(f, h, s) => {
+                let row = &v.sbs[f][h][s];
+                let side = |c: &Option<rustle_core::SbsCell>| c.as_ref().map_or(0, |c| shown_len(&c.text));
+                side(&row.left).max(side(&row.right))
+            }
+            _ => 0,
+        };
+        len.div_ceil(cols).max(1)
+    };
+    // First visual row of every row (only needed when wrapping).
+    let starts: Vec<usize> = if wrap {
+        let mut acc = 0;
+        let mut v = Vec::with_capacity(rows.len() + 1);
+        for r in rows {
+            v.push(acc);
+            acc += parts_of(*r);
+        }
+        v.push(acc);
+        v
+    } else {
+        Vec::new()
+    };
+    let total = if wrap {
+        starts.last().copied().unwrap_or(0)
+    } else {
+        rows.len()
+    };
+    let locate = |vi: usize| -> (usize, usize) {
+        if wrap {
+            let ri = starts.partition_point(|&s| s <= vi).saturating_sub(1);
+            (ri, vi - starts[ri])
+        } else {
+            (vi, 0)
+        }
     };
     let add_bg = tinted(theme::green(), 0.16);
     let del_bg = tinted(theme::red(), 0.16);
@@ -455,14 +514,26 @@ pub fn show(
 
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut area = egui::ScrollArea::both().id_salt(id).auto_shrink(false);
-        if let Some(r) = extras.scroll_to {
-            area = area.vertical_scroll_offset((r as f32 * st.row_h - 80.0).max(0.0));
+        let mut area = if wrap {
+            egui::ScrollArea::vertical()
+        } else {
+            egui::ScrollArea::both()
         }
-        area.show_rows(ui, st.row_h, rows.len(), |ui, range| {
+        .id_salt(id)
+        .auto_shrink(false);
+        if let Some(r) = extras.scroll_to {
+            let vis = if wrap {
+                starts.get(r).copied().unwrap_or(0)
+            } else {
+                r
+            };
+            area = area.vertical_scroll_offset((vis as f32 * st.row_h - 80.0).max(0.0));
+        }
+        area.show_rows(ui, st.row_h, total, |ui, range| {
             let w = content_w.max(ui.available_width());
             let vis_right = ui.clip_rect().right();
-            for ri in range {
+            for vi in range {
+                let (ri, part) = locate(vi);
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, st.row_h), Sense::click());
                 let p = ui.painter_at(rect);
                 let cy = rect.center().y;
@@ -586,7 +657,7 @@ pub fn show(
                         }
                         let num = |n: Option<u32>| n.map_or(String::new(), |n| n.to_string());
                         let gy = pos2(rect.left() + gutter - 8.0, cy);
-                        if !v.plain {
+                        if !v.plain && part == 0 {
                             p.text(
                                 gy,
                                 Align2::RIGHT_CENTER,
@@ -595,14 +666,16 @@ pub fn show(
                                 theme::text_weak(),
                             );
                         }
-                        p.text(
-                            pos2(gy.x + gutter, cy),
-                            Align2::RIGHT_CENTER,
-                            num(nums.1),
-                            st.font.clone(),
-                            theme::text_weak(),
-                        );
-                        if v.ws_only.contains(&(fi, hi, li)) {
+                        if part == 0 {
+                            p.text(
+                                pos2(gy.x + gutter, cy),
+                                Align2::RIGHT_CENTER,
+                                num(nums.1),
+                                st.font.clone(),
+                                theme::text_weak(),
+                            );
+                        }
+                        if part == 0 && v.ws_only.contains(&(fi, hi, li)) {
                             p.text(
                                 pos2(vis_right - 14.0, cy),
                                 Align2::RIGHT_CENTER,
@@ -622,16 +695,30 @@ pub fn show(
                             b'-' => theme::red(),
                             _ => theme::text_weak(),
                         };
-                        p.text(pos2(x, cy), Align2::LEFT_CENTER, marker, st.font.clone(), mcolor);
+                        if part == 0 {
+                            p.text(pos2(x, cy), Align2::LEFT_CENTER, marker, st.font.clone(), mcolor);
+                        }
                         let emph = v
                             .intra
                             .get(&(fi, hi, li))
                             .map(|r| (*r, if c == b'+' { add_emph } else { del_emph }));
                         let spans = v.spans.get(fi).and_then(|f| f.get(hi)).and_then(|h| h.get(li));
                         let empty = Vec::new();
+                        let code_x = x + st.char_w * 2.0;
+                        let (code_painter, draw_x) = if wrap {
+                            (
+                                p.with_clip_rect(Rect::from_min_max(
+                                    pos2(code_x, rect.top()),
+                                    pos2(code_x + cols as f32 * st.char_w, rect.bottom()),
+                                )),
+                                code_x - part as f32 * cols as f32 * st.char_w,
+                            )
+                        } else {
+                            (p.clone(), code_x)
+                        };
                         draw_code(
-                            &p,
-                            x + st.char_w * 2.0,
+                            &code_painter,
+                            draw_x,
                             cy,
                             line.get(1..).unwrap_or(""),
                             spans.unwrap_or(&empty),
@@ -678,13 +765,15 @@ pub fn show(
                             if sel.contains(&(fi, hi, cell.line_index)) {
                                 cp.rect_filled(cell_rect, 0.0, sel_bg);
                             }
-                            cp.text(
-                                pos2(x0 + gutter - 8.0, cy),
-                                Align2::RIGHT_CENTER,
-                                cell.number.map_or(String::new(), |n| n.to_string()),
-                                st.font.clone(),
-                                theme::text_weak(),
-                            );
+                            if part == 0 {
+                                cp.text(
+                                    pos2(x0 + gutter - 8.0, cy),
+                                    Align2::RIGHT_CENTER,
+                                    cell.number.map_or(String::new(), |n| n.to_string()),
+                                    st.font.clone(),
+                                    theme::text_weak(),
+                                );
+                            }
                             let emph = v
                                 .intra
                                 .get(&(fi, hi, cell.line_index))
@@ -695,9 +784,21 @@ pub fn show(
                                 .and_then(|f| f.get(hi))
                                 .and_then(|hh| hh.get(cell.line_index));
                             let empty = Vec::new();
+                            let code_x = x0 + gutter + 2.0;
+                            let (code_painter, draw_x) = if wrap {
+                                (
+                                    cp.with_clip_rect(Rect::from_min_max(
+                                        pos2(code_x, rect.top()),
+                                        pos2(x0 + half_w, rect.bottom()),
+                                    )),
+                                    code_x - part as f32 * cols as f32 * st.char_w,
+                                )
+                            } else {
+                                (cp.clone(), code_x)
+                            };
                             draw_code(
-                                &cp,
-                                x0 + gutter + 2.0,
+                                &code_painter,
+                                draw_x,
                                 cy,
                                 &cell.text,
                                 spans.unwrap_or(&empty),

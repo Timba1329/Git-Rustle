@@ -283,6 +283,7 @@ impl Tab {
                             current_row: current.or(jump),
                             scroll_to: scroll.or(jump),
                             show_ws: settings.show_whitespace,
+                            wrap: settings.wrap_lines,
                         };
                         let mut sel = HashSet::new();
                         let mut none = Vec::<DiffAction>::new();

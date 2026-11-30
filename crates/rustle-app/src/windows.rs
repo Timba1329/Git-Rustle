@@ -164,6 +164,7 @@ impl Tab {
                                 current_row: None,
                                 scroll_to: None,
                                 show_ws: false,
+                                wrap: false,
                             };
                             let mut none = Vec::<DiffAction>::new();
                             diffview::show(
@@ -478,6 +479,7 @@ impl Tab {
                     current_row: None,
                     scroll_to: None,
                     show_ws: false,
+                    wrap: false,
                 };
                 let mut none = Vec::<DiffAction>::new();
                 diffview::show(ui, "stash-diff", view, side, sel, None, &extras, &mut none);

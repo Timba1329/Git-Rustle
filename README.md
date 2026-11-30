@@ -175,7 +175,8 @@ Set `RUSTLE_LOG=debug` to log every git command.
 
 ## Known limitations
 
-- Long lines in diffs scroll sideways instead of wrapping.
+- Long lines in diffs scroll sideways unless you switch on **Wrap lines** (a hard wrap at the window width, in the
+  commit details, the commit window and the file viewer; the stash preview and review windows do not wrap).
 - File names that are not valid UTF-8 are preserved on Linux and macOS; on Windows git converts names to UTF-8
   itself, so the case hardly occurs there.
 - Interactive rebase, squash and reordering work on the first-parent history of the current branch and refuse

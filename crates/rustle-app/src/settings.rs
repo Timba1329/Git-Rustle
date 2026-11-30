@@ -36,6 +36,8 @@ pub struct Settings {
     pub side_by_side: bool,
     /// Show spaces as dots in diffs.
     pub show_whitespace: bool,
+    /// Wrap long lines in diffs instead of scrolling sideways.
+    pub wrap_lines: bool,
     /// Reload automatically when files change on disk.
     pub watch_files: bool,
     /// Editor command used by "Open in editor", e.g. `code`.
@@ -77,6 +79,7 @@ impl Default for Settings {
             auto_fetch_minutes: 5,
             side_by_side: false,
             show_whitespace: false,
+            wrap_lines: false,
             watch_files: true,
             editor: "code".into(),
             check_updates: true,
@@ -172,6 +175,7 @@ impl Settings {
                 "auto_fetch_minutes" => s.auto_fetch_minutes = v.parse().unwrap_or(5).min(240),
                 "side_by_side" => s.side_by_side = v == "true",
                 "show_whitespace" => s.show_whitespace = v == "true",
+                "wrap_lines" => s.wrap_lines = v == "true",
                 "watch_files" => s.watch_files = v != "false",
                 "editor" => s.editor = unesc(v),
                 "update_repo" => s.update_repo = unesc(v),
@@ -231,6 +235,7 @@ impl Settings {
         put("auto_fetch_minutes", self.auto_fetch_minutes.to_string());
         put("side_by_side", self.side_by_side.to_string());
         put("show_whitespace", self.show_whitespace.to_string());
+        put("wrap_lines", self.wrap_lines.to_string());
         put("watch_files", self.watch_files.to_string());
         put("editor", esc(&self.editor));
         put("update_repo", esc(&self.update_repo));
