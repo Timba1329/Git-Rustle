@@ -580,7 +580,10 @@ impl Tab {
             .default_size([1080.0, 660.0])
             .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                let total = ui.available_size();
+                // Keep a little room: asking for exactly the available size makes an auto-sized
+                // window grow a few pixels every frame.
+                let avail = ui.available_size();
+                let total = vec2((avail.x - 6.0).max(600.0), (avail.y - 16.0).max(300.0));
                 let left_w = (total.x * 0.40).clamp(380.0, 560.0);
                 ui.horizontal_top(|ui| {
                     // ---------------------------------------------------------- left column
@@ -862,7 +865,7 @@ impl Tab {
 
                     // ---------------------------------------------------------- right column
                     ui.allocate_ui_with_layout(
-                        vec2(ui.available_width(), total.y),
+                        vec2((total.x - left_w - 30.0).max(300.0), total.y),
                         Layout::top_down(Align::Min),
                         |ui| {
                             let title = self

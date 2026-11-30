@@ -443,7 +443,8 @@ pub fn show(
     };
     let gutter = 6.0 * char_w + 10.0;
     let wrap = extras.wrap;
-    let avail = ui.available_width();
+    // Leave room for the scroll bar, otherwise an auto-sized window grows by that much every frame.
+    let avail = (ui.available_width() - 36.0).max(200.0);
     let code_w = v.max_cols as f32 * char_w + 24.0;
     let half_w = if wrap {
         avail / 2.0
@@ -514,13 +515,7 @@ pub fn show(
 
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut area = if wrap {
-            egui::ScrollArea::vertical()
-        } else {
-            egui::ScrollArea::both()
-        }
-        .id_salt(id)
-        .auto_shrink(false);
+        let mut area = egui::ScrollArea::both().id_salt(id).auto_shrink(false);
         if let Some(r) = extras.scroll_to {
             let vis = if wrap {
                 starts.get(r).copied().unwrap_or(0)
@@ -530,7 +525,11 @@ pub fn show(
             area = area.vertical_scroll_offset((vis as f32 * st.row_h - 80.0).max(0.0));
         }
         area.show_rows(ui, st.row_h, total, |ui, range| {
-            let w = content_w.max(ui.available_width());
+            let w = if wrap {
+                content_w.min(ui.available_width())
+            } else {
+                content_w.max(ui.available_width())
+            };
             let vis_right = ui.clip_rect().right();
             for vi in range {
                 let (ri, part) = locate(vi);

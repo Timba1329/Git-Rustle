@@ -102,7 +102,7 @@ impl Tab {
                 ui.separator();
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(
-                        vec2(340.0, ui.available_height()),
+                        vec2(340.0, (ui.available_height() - 12.0).max(120.0)),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.set_width(340.0);
