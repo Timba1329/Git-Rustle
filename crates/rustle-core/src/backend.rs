@@ -197,7 +197,9 @@ impl CliBackend {
         if !self.has_head() {
             return Ok(Vec::new());
         }
-        let mut args = strs(&["log", "-z", "--topo-order", "--decorate=full"]);
+        // Date order keeps a merged branch next to its merge; topo order would list all merges first and
+        // leave one lane open per merged branch.
+        let mut args = strs(&["log", "-z", "--date-order", "--decorate=full"]);
         args.push(format!("-n{}", q.limit));
         args.push(format!("--skip={}", q.skip));
         args.push(LOG_FORMAT.to_string());

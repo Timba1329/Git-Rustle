@@ -382,3 +382,57 @@ fn web_urls_and_range_files() {
     assert_eq!(all.len(), 2);
     assert_eq!(b.default_base().as_deref(), Some("main"));
 }
+
+#[test]
+fn many_merged_branches_do_not_widen_the_graph() {
+    let d = tempfile::tempdir().unwrap();
+    init(d.path());
+    commit_file(
+        d.path(),
+        "base.txt",
+        "base
+",
+        "base",
+    );
+    git(d.path(), &["branch", "test"]);
+    git(d.path(), &["branch", "develop"]);
+    // Thirty feature branches from the same old commit, each merged into both `test` and `develop`.
+    for i in 0..30 {
+        git(
+            d.path(),
+            &["checkout", "-q", "-b", &format!("feature/{i}"), "main"],
+        );
+        commit_file(
+            d.path(),
+            &format!("f{i}.txt"),
+            "1
+",
+            &format!("feature {i} a"),
+        );
+        commit_file(
+            d.path(),
+            &format!("f{i}.txt"),
+            "2
+",
+            &format!("feature {i} b"),
+        );
+        for target in ["test", "develop"] {
+            git(d.path(), &["checkout", "-q", target]);
+            git(
+                d.path(),
+                &[
+                    "merge",
+                    "-q",
+                    "--no-ff",
+                    &format!("feature/{i}"),
+                    "-m",
+                    &format!("Merge feature/{i} into {target}"),
+                ],
+            );
+        }
+    }
+    let b = open(d.path());
+    let commits = b.log_query(&LogQuery::all(500)).unwrap();
+    let g = rustle_core::build_graph(&commits);
+    assert!(g.width <= 8, "the graph is {} lanes wide", g.width);
+}
