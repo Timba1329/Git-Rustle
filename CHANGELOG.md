@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Graph: commits are listed in date order, so a merged branch stays next to its merge. Repositories
+  that merge many branches into several long-lived branches (for example `test` and `develop`) no longer
+  get dozens of open lanes side by side.
+
 ## 0.5.0
 
 - Session restore (tabs come back), keyboard shortcuts overview (`?`), "What's new" after an update,
