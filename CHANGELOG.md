@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Diffs: optional **Wrap lines** (a checkbox next to "Show whitespace") for long lines, in the commit
+  details, the commit window and the file viewer.
+
 ## 0.5.1
 
 - Graph: commits are listed in date order, so a merged branch stays next to its merge. Repositories
