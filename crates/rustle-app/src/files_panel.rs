@@ -257,6 +257,17 @@ impl Tab {
                         }
                     }
                 });
+                if let Some(full) = v.truncated {
+                    ui.label(
+                        RichText::new(format!(
+                            "Big file: showing the first {:.1} MB of {:.1} MB. Open it in your editor to see the rest.",
+                            2.0_f64.min(full as f64 / 1_048_576.0),
+                            full as f64 / 1_048_576.0
+                        ))
+                        .size(12.0)
+                        .color(crate::theme::amber()),
+                    );
+                }
                 ui.separator();
                 match &v.state {
                     ViewerState::Loading => {

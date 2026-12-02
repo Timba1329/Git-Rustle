@@ -16,7 +16,9 @@ use syntect::parsing::SyntaxSet;
 
 const MAX_HIGHLIGHT_LINES: usize = 8000;
 /// Longer lines (minified bundles) are shown without syntax colours: highlighting them takes ages.
-const MAX_HIGHLIGHT_LINE_LEN: usize = 3000;
+const MAX_HIGHLIGHT_LINE_LEN: usize = 20_000;
+/// Highlighting stops after this long; the rest of the view is shown without colours.
+const HIGHLIGHT_BUDGET: std::time::Duration = std::time::Duration::from_millis(400);
 
 #[derive(Debug, Clone)]
 pub struct Span {
@@ -84,6 +86,7 @@ fn highlight(files: &[FileDiff], dark: bool) -> Vec<Vec<Vec<LineSpans>>> {
     if total > MAX_HIGHLIGHT_LINES {
         return plain();
     }
+    let started = std::time::Instant::now();
     let (ss, ts) = syn();
     let theme_name = if dark {
         "base16-ocean.dark"
@@ -113,7 +116,10 @@ fn highlight(files: &[FileDiff], dark: bool) -> Vec<Vec<Vec<LineSpans>>> {
                         .iter()
                         .map(|l| {
                             let c = l.as_bytes().first().copied().unwrap_or(b' ');
-                            if c == b'\\' || l.len() > MAX_HIGHLIGHT_LINE_LEN {
+                            if c == b'\\'
+                                || l.len() > MAX_HIGHLIGHT_LINE_LEN
+                                || started.elapsed() > HIGHLIGHT_BUDGET
+                            {
                                 return Vec::new();
                             }
                             let code = format!("{}\n", l.get(1..).unwrap_or(""));
@@ -897,6 +903,22 @@ mod tests {
         assert_eq!(cut_cols("héllo wörld", 1, 4), "éll");
         assert_eq!(cols_in("héllo"), 5);
         assert_eq!(cut_cols("abc", 5, 9), "");
+    }
+
+    #[test]
+    fn highlighting_stops_after_its_time_budget() {
+        // Fifty 15 kB lines would take several seconds to colour; the budget cuts that short.
+        let line = "var a=function(b){return b+1};".repeat(500);
+        let body: String = (0..50).map(|_| format!("+{line}\n")).collect();
+        let text = format!("diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -0,0 +1,50 @@\n{body}");
+        let start = std::time::Instant::now();
+        let v = DiffView::build("t".into(), &text, true);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(3),
+            "took {:?}",
+            start.elapsed()
+        );
+        assert!(!v.rows_unified.is_empty());
     }
 
     #[test]

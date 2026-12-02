@@ -187,6 +187,8 @@ pub struct FileViewer {
     pub jump: Option<usize>,
     pub find: String,
     pub find_pos: usize,
+    /// Full size of the file when only the start is shown.
+    pub truncated: Option<usize>,
 }
 
 /// Folder structure of a list of paths.
@@ -1121,6 +1123,7 @@ impl Tab {
                         && v.rev == rev
                         && v.path == path
                     {
+                        v.truncated = result.as_ref().ok().and_then(|d| d.truncated.then_some(d.size));
                         v.state = match result {
                             Err(e) => ViewerState::Failed(e),
                             Ok(d) => match d.text {
@@ -1729,6 +1732,7 @@ impl Tab {
                         jump,
                         find: String::new(),
                         find_pos: 0,
+                        truncated: None,
                     });
                     self.send(Request::ReadFile { rev, path });
                 }

@@ -62,6 +62,36 @@ pub struct FileData {
     /// `None` for binary files.
     pub text: Option<String>,
     pub size: usize,
+    /// Only the first part of a big file is in `text`.
+    pub truncated: bool,
+}
+
+const FILE_PREVIEW_LIMIT: usize = 2_000_000;
+
+/// Prepares file contents for the viewer: binary files get no text, big files only their first part
+/// (cut at a line end), and invalid UTF-8 is shown lossily.
+pub fn file_data(bytes: Vec<u8>) -> FileData {
+    let size = bytes.len();
+    // Like git: a NUL byte near the start means binary.
+    let binary = bytes[..size.min(8000)].contains(&0);
+    let truncated = size > FILE_PREVIEW_LIMIT;
+    let text = (!binary).then(|| {
+        let end = if truncated {
+            // Cut at a line end, unless the first 2 MB are one single line.
+            bytes[..FILE_PREVIEW_LIMIT]
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(FILE_PREVIEW_LIMIT, |i| i + 1)
+        } else {
+            size
+        };
+        String::from_utf8_lossy(&bytes[..end]).into_owned()
+    });
+    FileData {
+        text,
+        size,
+        truncated,
+    }
 }
 
 pub enum Request {
@@ -827,13 +857,7 @@ impl State {
                     Some(r) => b.blob(&format!("{r}:{path}")),
                     None => b.worktree_file(&path),
                 };
-                let result = bytes.map_err(|e| e.to_string()).map(|bytes| {
-                    let size = bytes.len();
-                    let text = (size <= 2_000_000 && !bytes.contains(&0))
-                        .then(|| String::from_utf8(bytes).ok())
-                        .flatten();
-                    FileData { text, size }
-                });
+                let result = bytes.map_err(|e| e.to_string()).map(file_data);
                 vec![Response::FileContent { rev, path, result }]
             }
 
@@ -1287,5 +1311,48 @@ impl State {
                 vec![Response::Info("Identity saved".into())]
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod file_data_tests {
+    use super::*;
+
+    #[test]
+    fn small_text_is_shown_completely() {
+        let d = file_data(b"hello\nworld\n".to_vec());
+        assert_eq!(d.text.as_deref(), Some("hello\nworld\n"));
+        assert!(!d.truncated);
+    }
+
+    #[test]
+    fn binary_files_get_no_text() {
+        let d = file_data(vec![0x89, b'P', b'N', b'G', 0, 1, 2]);
+        assert!(d.text.is_none());
+    }
+
+    #[test]
+    fn invalid_utf8_is_shown_lossily() {
+        let d = file_data(b"caf\xe9 au lait\n".to_vec());
+        assert!(d.text.unwrap().contains("caf"));
+    }
+
+    #[test]
+    fn big_files_are_cut_at_a_line_end() {
+        let line = "x".repeat(99) + "\n";
+        let bytes = line.repeat(30_000).into_bytes(); // 3 MB
+        let d = file_data(bytes);
+        assert!(d.truncated);
+        assert_eq!(d.size, 3_000_000);
+        let text = d.text.unwrap();
+        assert!(text.len() <= FILE_PREVIEW_LIMIT && text.ends_with('\n'));
+        assert_eq!(text.len() % 100, 0);
+    }
+
+    #[test]
+    fn one_giant_line_is_cut_at_the_limit() {
+        let d = file_data(vec![b'a'; 3_000_000]);
+        assert!(d.truncated);
+        assert_eq!(d.text.unwrap().len(), FILE_PREVIEW_LIMIT);
     }
 }

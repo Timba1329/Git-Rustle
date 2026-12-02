@@ -182,6 +182,8 @@ Set `RUSTLE_LOG=debug` to log every git command.
 - Interactive rebase, squash and reordering work on the first-parent history of the current branch and refuse
   ranges that contain merge commits.
 - Git LFS features need `git-lfs` to be installed.
+- The file viewer shows the first 2 MB of a bigger file. Lines over 20,000 characters (minified bundles) and anything
+  beyond about 0.4 s of syntax highlighting are shown without colours.
 - Pull request and commit links work for GitHub and GitLab remotes only; there is no CI status.
 - Backups cover HEAD and tracked changes, not untracked files. The hooks window only lists
   `.git/hooks` (not `core.hooksPath`).
