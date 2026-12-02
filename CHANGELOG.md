@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.4
+
+- Fix: the app no longer crashes on files with very long lines (for example a minified npm build), which
+  could exceed the GPU buffer limit, especially with **Wrap lines** on. Only the visible columns of a line
+  are laid out now.
+- The file viewer shows the first 2 MB of a bigger file (with a note) instead of refusing it, and shows
+  files that are not valid UTF-8.
+- Syntax highlighting handles lines up to 20,000 characters and stops after about 0.4 seconds per view.
+
 ## 0.5.3
 
 - Fix: the commit window no longer keeps growing wider (or taller) when **Wrap lines** is switched on.
