@@ -15,6 +15,8 @@ use syntect::highlighting::ThemeSet;
 use syntect::parsing::SyntaxSet;
 
 const MAX_HIGHLIGHT_LINES: usize = 8000;
+/// Longer lines (minified bundles) are shown without syntax colours: highlighting them takes ages.
+const MAX_HIGHLIGHT_LINE_LEN: usize = 3000;
 
 #[derive(Debug, Clone)]
 pub struct Span {
@@ -111,7 +113,7 @@ fn highlight(files: &[FileDiff], dark: bool) -> Vec<Vec<Vec<LineSpans>>> {
                         .iter()
                         .map(|l| {
                             let c = l.as_bytes().first().copied().unwrap_or(b' ');
-                            if c == b'\\' {
+                            if c == b'\\' || l.len() > MAX_HIGHLIGHT_LINE_LEN {
                                 return Vec::new();
                             }
                             let code = format!("{}\n", l.get(1..).unwrap_or(""));
@@ -389,27 +391,58 @@ fn draw_code(
             t.to_string()
         }
     };
+    // Only the columns that can be seen go into the layout. Laying out a whole minified line (hundreds
+    // of kilobytes) for every visible row produced millions of glyphs per frame and crashed the GPU.
+    let clip = p.clip_rect();
+    let first = (((clip.left() - x) / st.char_w).floor() as i64 - 8).max(0) as usize;
+    let last = (((clip.right() - x) / st.char_w).ceil() as i64 + 8).max(0) as usize;
     let mut job = LayoutJob::default();
+    let mut col = 0usize;
+    let mut add = |text: &str, color: Color32, job: &mut LayoutJob| {
+        let n = cols_in(text);
+        let (s0, e0) = (col, col + n);
+        col = e0;
+        if e0 <= first || s0 >= last || n == 0 {
+            return;
+        }
+        let piece = cut_cols(text, first.saturating_sub(s0), last.min(e0) - s0);
+        job.append(&dots(&piece), 0.0, TextFormat::simple(st.font.clone(), color));
+    };
     if spans.is_empty() {
-        job.append(
-            &dots(&plain.replace('\t', "    ")),
-            0.0,
-            TextFormat::simple(st.font.clone(), theme::text()),
-        );
+        let text = if plain.contains('\t') {
+            std::borrow::Cow::Owned(plain.replace('\t', "    "))
+        } else {
+            std::borrow::Cow::Borrowed(plain)
+        };
+        add(&text, theme::text(), &mut job);
     } else {
         for s in spans {
-            job.append(
-                &dots(&s.text),
-                0.0,
-                TextFormat::simple(
-                    st.font.clone(),
-                    Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
-                ),
+            add(
+                &s.text,
+                Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
+                &mut job,
             );
         }
     }
     let galley = p.layout_job(job);
-    p.galley(pos2(x, cy - galley.size().y / 2.0), galley, theme::text());
+    let start_x = x + first.min(col) as f32 * st.char_w;
+    p.galley(pos2(start_x, cy - galley.size().y / 2.0), galley, theme::text());
+}
+
+/// Number of columns (characters) in a text.
+fn cols_in(t: &str) -> usize {
+    if t.is_ascii() { t.len() } else { t.chars().count() }
+}
+
+/// The characters `[from, to)` of a text (column positions in a monospace view).
+fn cut_cols(t: &str, from: usize, to: usize) -> std::borrow::Cow<'_, str> {
+    if t.is_ascii() {
+        let to = to.min(t.len());
+        let from = from.min(to);
+        std::borrow::Cow::Borrowed(&t[from..to])
+    } else {
+        std::borrow::Cow::Owned(t.chars().skip(from).take(to.saturating_sub(from)).collect())
+    }
 }
 
 /// Draws the diff. Returns nothing; staging requests are pushed to `acts`.
@@ -445,7 +478,8 @@ pub fn show(
     let wrap = extras.wrap;
     // Leave room for the scroll bar, otherwise an auto-sized window grows by that much every frame.
     let avail = (ui.available_width() - 36.0).max(200.0);
-    let code_w = v.max_cols as f32 * char_w + 24.0;
+    // Cap the scroll width: millions of pixels lose precision and are of no use.
+    let code_w = v.max_cols.min(600_000) as f32 * char_w + 24.0;
     let half_w = if wrap {
         avail / 2.0
     } else {
@@ -855,6 +889,32 @@ pub fn change_nav(ctx: &egui::Context, d: &DiffView, side_by_side: bool, idx: &m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cut_cols_slices_ascii_and_unicode_by_column() {
+        assert_eq!(cut_cols("abcdef", 2, 4), "cd");
+        assert_eq!(cut_cols("abcdef", 4, 99), "ef");
+        assert_eq!(cut_cols("héllo wörld", 1, 4), "éll");
+        assert_eq!(cols_in("héllo"), 5);
+        assert_eq!(cut_cols("abc", 5, 9), "");
+    }
+
+    #[test]
+    fn huge_lines_do_not_make_the_view_slow() {
+        // One 400 kB "minified" line: highlighting it would take minutes.
+        let line = "var a=function(b){return b+1};".repeat(14_000);
+        let text = format!(
+            "diff --git a/dist/app.js b/dist/app.js\n--- a/dist/app.js\n+++ b/dist/app.js\n@@ -0,0 +1,2 @@\n+{line}\n+small\n"
+        );
+        let start = std::time::Instant::now();
+        let v = DiffView::build("t".into(), &text, true);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            start.elapsed()
+        );
+        assert!(!v.rows_unified.is_empty());
+    }
 
     #[test]
     fn change_rows_marks_the_start_of_each_change_block() {
